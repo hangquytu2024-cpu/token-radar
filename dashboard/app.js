@@ -27,12 +27,12 @@
   const money = (n) => {
     if (n == null) return 'n/a';
     if (n < 0) return '-' + money(-n);
-    return n >= 1e9 ? '$' + (n / 1e9).toFixed(2) + 'B' : n >= 1e6 ? '$' + (n / 1e6).toFixed(n >= 1e8 ? 0 : 1) + 'M' : n >= 1e4 ? '$' + Math.round(n / 1e3) + 'K' : n >= 100 ? '$' + Math.round(n).toLocaleString('en-US') : '$' + n.toFixed(2);
+    return n >= 1e9 ? '$' + (n / 1e9).toFixed(2) + 'B' : n >= 1e6 ? '$' + (n / 1e6).toFixed(n >= 1e8 ? 0 : 1) + 'M' : n >= 1e4 ? '$' + Math.round(n / 1e3) + 'K' : n >= 100 ? '$' + Math.round(n).toLocaleString('en-US') : n > 0 && n < 0.01 ? '<$0.01' : '$' + n.toFixed(2);
   };
   const pct = (n) => (n == null ? 'n/a' : (n > 0 ? '+' : '') + n.toFixed(1) + '%');
   const share = (n) => Math.round(n * 100) + '%';
   const pp = (n) => String(Math.round(n * 1000) / 10) + '%';
-  const age = (d) => (d == null ? 'n/a' : d >= 730 ? (d / 365).toFixed(1) + ' y' : d >= 60 ? Math.round(d / 30.4) + ' mo' : d + ' d');
+  const age = (d) => (d == null ? 'n/a' : d >= 365 ? (d / 365).toFixed(1) + ' y' : d >= 60 ? Math.round(d / 30.4) + ' mo' : d + ' d');
   const times = (n) => '×' + n.toFixed(2);
   const fnv = (s) => {
     let x = 0x811c9dc5;

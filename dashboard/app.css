@@ -23,7 +23,7 @@ scrollbar-color:var(--line-strong) var(--bg);
 [hidden]{display:none !important}
 .scatter{margin-top:10px}
 .scatter svg{display:block;width:100%;height:auto}
-.scatter text{fill:var(--muted);font-size:8px;font-family:var(--font)}
+.scatter text{fill:var(--muted);font-size:10px;font-family:var(--font)}
 html{background:var(--bg)}
 body{margin:0;font:14px/1.5 var(--font);color:var(--text);background:var(--bg) radial-gradient(circle at 88% -5%,rgba(92,242,168,0.1),transparent 42%);font-variant-numeric:tabular-nums}
 ::selection{background:var(--accent);color:var(--accent-ink)}
