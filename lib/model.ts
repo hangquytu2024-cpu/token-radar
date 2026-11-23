@@ -17,6 +17,7 @@
 import { bootFits, learnOdds, learnValue, oddsOf, valueOf, type Feat, type OddsModel, type Row, type ValueModel } from './learn.ts';
 import { quantile } from './fit.ts';
 import { ECON, farmPlan, type Plan } from './farm.ts';
+import { M } from './radar-model.ts';
 
 /** The snapshot's protocol entry: exactly the ten fields the sealed input carries. */
 export interface SnapshotProtocol {
@@ -113,6 +114,7 @@ export interface RadarData {
   total: number;
   value: Omit<ValueModel, 'fit' | 'res'>;
   odds: Omit<OddsModel, 'fit'>;
+  model: { value_fit: unknown; odds_fit: unknown; q: ValueModel['q']; median_years: number };
   check: { rows: number; sum: number; hash: string };
   rows: BoardRow[];
   comps: SideRow[];
@@ -129,49 +131,15 @@ export class SnapshotError extends Error {
   }
 }
 
-const DAY_MS = 86_400_000;
 const round4 = (n: number): number => Math.round(n * 1e4) / 1e4;
 const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
-/** Whole days from the listing date to the snapshot date, or null when either is absent or bad. */
-export function ageDays(asOf: string, listedAt: string | null): number | null {
-  if (listedAt === null) return null;
-  const a = Date.parse(`${asOf}T00:00:00Z`);
-  const b = Date.parse(`${listedAt}T00:00:00Z`);
-  if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
-  return Math.max(0, Math.floor((a - b) / DAY_MS));
-}
-
-// ---------------------------------------------------------------------------------------------------
-// What a protocol is: every one of the snapshot's protocols lands in exactly one group.
-// ---------------------------------------------------------------------------------------------------
-
-/** DefiLlama's version-marker rule: a name ending in a release is a pool of another protocol. */
-const VERSIONED = /\s(V\d+(\.\d+)?|v\d+(\.\d+)?|\d+\.\d+)$/;
-const BRIDGES = new Set(['Bridge', 'Canonical Bridge']);
-const STAKING = new Set(['Liquid Staking', 'Liquid Restaking', 'Restaked BTC']);
-const WRAPPED_WORDS = /\b(wrapped|staked|staking)\b/i;
-const EXCHANGE_PREFIX = /^(Binance|Coinbase|Bybit|Kraken|Bitget|OKX|Bitfinex|Gemini)/;
-/** Curators and allocators run vaults on other protocols, so their TVL is also counted in those protocols. */
-const DOUBLE_COUNTED = /curator|allocator/i;
-
-/** Whether a protocol's record shows no token at all. */
-export function isPreToken(p: SnapshotProtocol): boolean {
-  return p.mcap_usd === null && p.gecko_id === null && p.symbol === null;
-}
-
-/** The house's own reason to set a protocol aside, or null: bridged, staked, exchange, versioned or wrapped products. */
-function setAsideReason(p: SnapshotProtocol): 'bridge' | 'staking' | 'exchange' | 'versioned' | 'wrapped' | null {
-  if (p.category !== null && BRIDGES.has(p.category)) return 'bridge';
-  if (p.category !== null && STAKING.has(p.category)) return 'staking';
-  if (p.category === 'CEX' || EXCHANGE_PREFIX.test(p.name)) return 'exchange';
-  if (VERSIONED.test(p.name)) return 'versioned';
-  if (WRAPPED_WORDS.test(p.name)) return 'wrapped';
-  return null;
-}
-
-/** A peer is a protocol that is no bridged, staked, exchange, versioned or wrapped product: its token is its own. */
-const isPeer = (p: SnapshotProtocol): boolean => setAsideReason(p) === null;
+// What a protocol is, and how it is priced, live in dashboard/model.js (groupOf, setAsideReason, features,
+// price): the page runs that same file. These names keep the TypeScript side reading as before.
+export const ageDays: (asOf: string, listedAt: string | null) => number | null = M.ageDays;
+export const isPreToken: (p: SnapshotProtocol) => boolean = M.isPreToken;
+const setAsideReason: (p: SnapshotProtocol) => 'bridge' | 'staking' | 'exchange' | 'versioned' | 'wrapped' | null = M.setAsideReason;
+const isPeer: (p: SnapshotProtocol) => boolean = M.isPeer;
 
 const GROUPS: [string, string][] = [
   ['watch', 'Ranked: watchlist'],
@@ -185,14 +153,8 @@ const GROUPS: [string, string][] = [
   ['versioned', 'Set aside: versioned or wrapped'],
 ];
 
-/** The one group a protocol belongs to. A token on record comes first, then the house's set-aside reasons, then the ranked tiers. */
-function groupOf(p: SnapshotProtocol, snapshot: Snapshot, listed: Set<string>): string {
-  if (!isPreToken(p)) return isPeer(p) && p.mcap_usd !== null && p.mcap_usd > 0 ? 'comp' : 'rec';
-  if (listed.has(p.slug)) return 'watch';
-  const reason = setAsideReason(p);
-  if (reason !== null) return reason === 'wrapped' ? 'versioned' : reason;
-  return p.tvl_usd >= snapshot.floor_usd ? 'off' : 'early';
-}
+/** The one group a protocol belongs to (dashboard/model.js groupOf). */
+const groupOf = (p: SnapshotProtocol, snapshot: Snapshot, listed: Set<string>): string => M.groupOf(p, snapshot.floor_usd, listed);
 
 // ---------------------------------------------------------------------------------------------------
 // The board
@@ -212,19 +174,9 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
   const ages = snapshot.protocols.map((p) => ageDays(snapshot.as_of, p.listed_at)).filter((a): a is number => a !== null).sort((a, b) => a - b);
   const medianYears = ages.length === 0 ? 1 : ages[Math.floor(ages.length / 2)]! / 365;
   const feat = (p: SnapshotProtocol): Feat => {
-    const a = ageDays(snapshot.as_of, p.listed_at);
     const stem = stemOf(p.name);
     const others = (stems.get(stem) ?? 0) - (isPreToken(p) ? 0 : 1);
-    return {
-      slug: p.slug,
-      lnTvl: Math.log(p.tvl_usd / 1e8),
-      growth: Math.max(-30, Math.min(60, p.change_7d ?? 0)) / 100,
-      ageYears: a === null ? medianYears : Math.min(a, 1825) / 365,
-      lnChains: Math.log(Math.max(1, p.chains.length)),
-      cat: p.category ?? '',
-      kin: stem.length >= 4 && others > 0 ? 1 : 0,
-      listed: p.listed_at,
-    };
+    return M.features(p, snapshot.as_of, medianYears, stem.length >= 4 && others > 0 ? 1 : 0);
   };
 
   const compProtocols = snapshot.protocols.filter((p) => group.get(p.slug) === 'comp');
@@ -241,17 +193,7 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
   const scored = ranked.map((p) => {
     const f = feat(p);
     const tier: Tier = group.get(p.slug) === 'watch' ? 'watchlist' : group.get(p.slug) === 'off' ? 'off-list' : 'early';
-    const multiple = valueOf(value, f);
-    const launch = p.tvl_usd * multiple;
-    // Kin lifts the odds that a token is recorded because a sibling's token may cover the protocol, which is no
-    // launch to wait for: such a protocol is priced as if it had no kin, and flagged.
-    const o = oddsOf(odds, { ...f, kin: 0 });
-    const doubleCount = DOUBLE_COUNTED.test(p.category ?? '') ? HAIRCUT : 1;
-    const offList = tier === 'off-list' ? HAIRCUT : 1;
-    const adj = doubleCount * offList;
-    const implied = Math.max(1, Math.round(launch * o * adj));
-    const low = Math.max(1, Math.min(implied, Math.round(launch * Math.exp(value.q.p25) * o * adj)));
-    const high = Math.max(implied, Math.round(launch * Math.exp(value.q.p75) * o * adj));
+    const { multiple, launch, odds: o, doubleCount, offList, implied, low, high } = M.price(p, tier, f, value.fit, odds.fit, value.q);
     const age = ageDays(snapshot.as_of, p.listed_at);
     const flags: string[] = [];
     if (p.listed_at === null) flags.push(`No listing date in the record, so its age is taken as the snapshot's median (${medianYears.toFixed(1)} years).`);
@@ -336,6 +278,8 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
     total: snapshot.protocols.length,
     value: (({ fit: _f, res: _r, ...rest }) => rest)(value),
     odds: (({ fit: _f, ...rest }) => rest)(odds),
+    // what dashboard/model.js price() needs to price every row again in the page: the two fits and the error range
+    model: { value_fit: value.fit, odds_fit: odds.fit, q: value.q, median_years: medianYears },
     check: boardCheck(board),
     rows: board,
     comps,

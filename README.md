@@ -27,10 +27,11 @@ Needs Node 22.18 or newer and nothing else. It works offline and gives the same 
 
 ## Files
 
+- `dashboard/model.js` is the model itself, one file run by both sides: `groupOf` sorts every protocol into one group, `features` reads TVL, 7-day growth, years listed and chains, `price` turns the fitted coefficients into value if it launches x token odds x the two haircuts, and `economics` works out each farm plan's money. main.ts builds the board with it, and the page loads it to price all 198 rows again from their own figures and show that they match.
 - `main.ts` reads the snapshot, writes `board.json`, `data.js`, the dashboard, the screenshots and `dossier.json`.
-- `lib/model.ts` classifies every protocol, scores the board and checks it against the gate.
+- `lib/model.ts` builds the board with `dashboard/model.js` and checks it against the gate.
 - `lib/learn.ts` fits the value and odds models and runs the held-out tests; `lib/fit.ts` holds the ridge and logistic solvers.
-- `lib/farm.ts` works out the money of each farm plan and writes its steps.
+- `lib/farm.ts` writes each farm plan's steps, with the money from `dashboard/model.js`.
 - `dashboard/` is the static page: plain HTML, CSS and JS, no framework.
 - `vendor/makefun-board.ts` is make.fun's own helper for the dossier.
 

@@ -11,6 +11,7 @@
     return;
   }
   const E = R.econ;
+  const M = window.RadarModel; // dashboard/model.js: the same code main.ts priced the board with
 
   // ---- helpers -------------------------------------------------------------------------------------
   /** Build an element: attributes as an object, children as strings or nodes. */
@@ -56,15 +57,11 @@
     history.replaceState(null, '', '#' + p.toString());
   }
 
-  // ---- the farm money: the same arithmetic as economics() in lib/farm.ts ----------------------------
+  // ---- the farm money: economics() in model.js, with the reader's deposit, drop share, weeks and T-bill rate ----
   function econ(r) {
     const dep = S.dep === 'plan' ? r.plan.deposit_usd : Number(S.dep);
-    const drop = (S.drop * r.implied_value_usd * dep) / (r.tvl_usd + dep);
-    const fees = r.plan.gas_tx_usd * (S.weeks + E.fixed_txs) + E.friction * dep;
-    const net = drop - fees;
-    const tbill = (dep * S.tbill * S.weeks) / 52;
-    const hours = E.hours_fixed + S.weeks * E.hours_per_week;
-    return { dep, drop, fees, net, tbill, hours, perHour: net / hours, verdict: net <= 0 ? 'SKIP' : net > tbill ? 'FARM' : 'MARGINAL' };
+    const m = M.economics(dep, r.tvl_usd, r.implied_value_usd, r.plan.gas_tx_usd, S.weeks, S.drop, S.tbill);
+    return Object.assign(m, { dep, perHour: m.net / m.hours });
   }
   const refresh = () => R.rows.forEach((r) => { r.e = econ(r); });
 
@@ -178,7 +175,14 @@
     const groupN = R.groups.reduce((s, g) => s + g.n, 0);
     const wl = rows.filter((r) => r.tier === 'watchlist').length;
     const known = new Set(R.ledger.map((l) => l[0]));
+    const md = R.model;
+    const repriced = rows.filter((r) => {
+      const f = M.features(r, R.as_of, md.median_years, 0);
+      const v = M.price(r, r.tier, f, md.value_fit, md.odds_fit, md.q);
+      return v.implied === r.implied_value_usd && v.low === r.implied_low_usd && v.high === r.implied_high_usd;
+    }).length;
     return [
+      [repriced === rows.length, `re-priced here by model.js price(): ${repriced} of ${rows.length} match`],
       [hash === R.check.hash && rows.length === R.check.rows, `this table = board.json: ${rows.length} rows, checksum ${hash}`],
       [inOrder, `ranks 1 to ${rows.length} in order`],
       [noRise, 'values never rise down the board'],

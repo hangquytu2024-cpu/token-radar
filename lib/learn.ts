@@ -9,6 +9,7 @@
 // Nothing here is tuned by hand after seeing the board: the constants below are fixed before the fit.
 
 import { dot, logistic, quantile, ridge, seeded, sigmoid } from './fit.ts';
+import { M } from './radar-model.ts';
 
 /** What the models read about one protocol. */
 export interface Feat {
@@ -69,18 +70,8 @@ export interface Fit {
 
 // ---- design ------------------------------------------------------------------------------------------
 
-function row(f: Feat, terms: Term[], cats: string[]): number[] {
-  const r = [1];
-  for (const t of terms) {
-    if (t === 'size') r.push(f.lnTvl);
-    else if (t === 'growth') r.push(f.growth);
-    else if (t === 'age') r.push(f.ageYears);
-    else if (t === 'chains') r.push(f.lnChains);
-    else if (t === 'kin') r.push(f.kin);
-    else for (const c of cats) r.push(f.cat === c ? 1 : 0);
-  }
-  return r;
-}
+/** One row of the design matrix: dashboard/model.js design(), the code the page prices with. */
+const row = (f: Feat, terms: Term[], cats: string[]): number[] => M.design(f, terms, cats);
 function penalties(terms: Term[], cats: string[]): number[] {
   const p = [0];
   for (const t of terms) {

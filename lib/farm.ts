@@ -11,27 +11,12 @@
 // Gas is a fixed table, not a feed. Nothing here says a token or an airdrop will come.
 
 import type { SnapshotProtocol } from './model.ts';
+import { M } from './radar-model.ts';
 
-export const ECON = {
-  drop_share: 0.07,
-  weeks: 12,
-  tbill: 0.04,
-  friction: 0.001,
-  fixed_txs: 6,
-  plan_share: 0.0002,
-  plan_min: 250,
-  plan_max: 5000,
-  hours_fixed: 0.75,
-  hours_per_week: 1 / 6,
-};
-
-/** Rough cost of one transaction in US dollars, by chain. A fixed table, not a price feed. */
-export const GAS_USD: Record<string, number> = {
-  Ethereum: 6, Solana: 0.02, Binance: 0.2, Base: 0.15, Arbitrum: 0.2, Optimism: 0.15, Polygon: 0.05, Avalanche: 0.3,
-  Linea: 0.2, Scroll: 0.2, Blast: 0.15, Mantle: 0.1, Unichain: 0.1, Sonic: 0.05, 'Hyperliquid L1': 0.05, Sui: 0.05, Aptos: 0.05, Tron: 0.5, Ton: 0.05,
-  Bitcoin: 3, Monad: 0.05, 'Robinhood Chain': 0.1, Plasma: 0.05, Ripple: 0.01, Fantom: 0.05, Berachain: 0.05, xDai: 0.01, Arc: 0.05, Celo: 0.02, 'zkSync Era': 0.2, Cardano: 0.2,
-};
-const GAS_UNKNOWN_USD = 1;
+// The plan's figures and money come from dashboard/model.js (ECON, GAS_USD, planSize, chainFor, economics), the
+// same code the page runs when a reader changes the deposit, the drop share or the weeks.
+export const ECON: Record<string, number> = M.ECON;
+export const GAS_USD: Record<string, number> = M.GAS_USD;
 
 export type Verdict = 'FARM' | 'MARGINAL' | 'SKIP';
 
@@ -44,30 +29,9 @@ export interface Money {
   verdict: Verdict;
 }
 
-/** The deposit a plan uses by default: 0.02% of the pool, so it never moves it, between $250 and $5,000. */
-export function planSize(tvl: number): number {
-  const raw = Math.round((tvl * ECON.plan_share) / 50) * 50;
-  return Math.min(ECON.plan_max, Math.max(ECON.plan_min, raw));
-}
-
-/** The chain to use and what one transaction costs there: the cheapest of the first three chains, if under half the first's gas. */
-export function chainFor(p: SnapshotProtocol): { chain: string; gasTx: number; first: string } {
-  const gasOn = (c: string): number => GAS_USD[c] ?? GAS_UNKNOWN_USD;
-  const first = p.chains[0] ?? 'its main chain';
-  const cheapest = p.chains.slice(0, 3).filter((c) => c in GAS_USD).reduce((best, c) => (gasOn(c) < gasOn(best) ? c : best), first);
-  const chain = gasOn(cheapest) < gasOn(first) / 2 ? cheapest : first;
-  return { chain, gasTx: gasOn(chain), first };
-}
-
-/** The money of one plan. The dashboard runs this same arithmetic when a reader changes the deposit, drop share or weeks. */
-export function economics(deposit: number, tvl: number, implied: number, gasTx: number, weeks: number, dropShare: number): Money {
-  const drop = (dropShare * implied * deposit) / (tvl + deposit);
-  const fees = gasTx * (weeks + ECON.fixed_txs) + ECON.friction * deposit;
-  const net = drop - fees;
-  const tbill = (deposit * ECON.tbill * weeks) / 52;
-  const hours = ECON.hours_fixed + weeks * ECON.hours_per_week;
-  return { drop, fees, net, tbill, hours, verdict: net <= 0 ? 'SKIP' : net > tbill ? 'FARM' : 'MARGINAL' };
-}
+export const planSize: (tvl: number) => number = M.planSize;
+export const chainFor: (p: SnapshotProtocol) => { chain: string; gasTx: number; first: string } = M.chainFor;
+export const economics: (deposit: number, tvl: number, implied: number, gasTx: number, weeks: number, dropShare: number) => Money = M.economics;
 
 /** The money in a step: cents under a dollar, whole dollars above. */
 const usd = (n: number): string => {
