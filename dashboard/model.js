@@ -94,6 +94,28 @@
   const tokenOdds = (fit, f) => sigmoid(dot(design(f, fit.terms, fit.cats), fit.beta));
 
   /**
+   * The odds fit's logit, split by term: each kept term's coefficient times this protocol's own figure (kin at 0,
+   * as price() uses it). The parts add up to the logit, and odds = 1 / (1 + e^-logit). This is where years listed
+   * with no token and 7-day growth move a row's implied value.
+   */
+  function oddsParts(fit, f) {
+    const x = design(Object.assign({}, f, { kin: 0 }), fit.terms, fit.cats);
+    const parts = [{ term: 'base', logit: fit.beta[0] }];
+    let i = 1;
+    for (const t of fit.terms) {
+      if (t === 'category') {
+        let s = 0;
+        for (let k = 0; k < fit.cats.length; k++, i++) s += x[i] * fit.beta[i];
+        parts.push({ term: t, value: f.cat, logit: s });
+      } else {
+        parts.push({ term: t, value: x[i], coef: fit.beta[i], logit: x[i] * fit.beta[i] });
+        i++;
+      }
+    }
+    return parts;
+  }
+
+  /**
    * The implied value of one pre-token protocol.
    *   launch  = TVL x exp(lnMultiple)            what the token would be worth at its peers' multiple
    *   odds    = tokenOdds with kin set to 0      kin may mean a sibling's token covers it: no launch to wait for
@@ -150,5 +172,5 @@
     return { drop, fees, net, tbill, hours, verdict: net <= 0 ? 'SKIP' : net > tbill ? 'FARM' : 'MARGINAL' };
   }
 
-  root.RadarModel = { HAIRCUT, DOUBLE_COUNTED, ECON, GAS_USD, isPreToken, setAsideReason, isPeer, groupOf, ageDays, features, design, dot, sigmoid, lnMultiple, tokenOdds, price, planSize, chainFor, economics };
+  root.RadarModel = { HAIRCUT, DOUBLE_COUNTED, ECON, GAS_USD, isPreToken, setAsideReason, isPeer, groupOf, ageDays, features, design, dot, sigmoid, lnMultiple, tokenOdds, oddsParts, price, planSize, chainFor, economics };
 })(globalThis);

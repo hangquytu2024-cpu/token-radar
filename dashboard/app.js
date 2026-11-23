@@ -295,6 +295,16 @@
 
   const line = (label, why, val, total) => h('tr', { class: total ? 'total' : '' }, h('td', null, label, why ? h('small', null, why) : null), h('td', null, val));
 
+  /** The odds, part by part: model.js oddsParts() on this row's own figures, so age and growth show their pull. */
+  const PART = { base: 'Base, all peers', age: 'Years listed, no token', size: 'Size, ln(TVL / $100M)', category: 'Category', growth: '7-day TVL growth', chains: 'Chains, ln' };
+  function oddsLines(r) {
+    const f = M.features(r, R.as_of, R.model.median_years, 0);
+    const fmt = (p) => p.term === 'age' ? p.value.toFixed(1) + ' y' : p.term === 'growth' ? pct(p.value * 100) : p.value.toFixed(2);
+    return M.oddsParts(R.model.odds_fit, f).filter((p) => p.term !== 'kin').map((p) => h('tr', { class: 'part' },
+      h('td', null, PART[p.term] || p.term, h('small', null, p.term === 'base' ? 'the intercept of the fit, in log-odds' : p.term === 'category' ? (p.value || 'none') + ', ridge-shrunk' : fmt(p) + ' x ' + p.coef.toFixed(2) + ' per unit')),
+      h('td', { class: 'num ' + (p.logit > 0 ? 'up' : p.logit < 0 ? 'down' : '') }, (p.logit >= 0 ? '+' : '') + p.logit.toFixed(2))));
+  }
+
   function drawDetail(r) {
     const d = $('detail');
     if (!r) { d.replaceChildren(h('div', { class: 'empty' }, h('strong', null, 'Nothing selected.'), 'Pick a row to see how its value is built and what the plan nets.')); return; }
@@ -315,7 +325,8 @@
         line('TVL', 'DefiLlama, snapshot date', money(r.tvl_usd)),
         line('Fitted multiple at this size', 'market cap / TVL of the priced comps, size curve', times(m.launch_multiple)),
         line('Value if a token launches', null, money(r.launch_value_usd)),
-        line('Token odds', 'peers like this record a token this often', share(r.odds)),
+        line('Token odds', 'peers like this record a token this often: 1 / (1 + e^-sum of the parts below)', share(r.odds)),
+        ...oddsLines(r),
         m.double_count !== 1 ? line('Double counting', 'its TVL sits in other protocols too', times(m.double_count)) : null,
         m.off_list !== 1 ? line('Off-list, parent recorded', 'a child product of another protocol', times(m.off_list)) : null,
         line('Implied value', `rank ${r.rank}, 5th to 95th percentile ${r.rank_range[0]} to ${r.rank_range[1]} over ${R.boot} refits`, money(r.implied_value_usd), true))),

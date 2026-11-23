@@ -142,6 +142,10 @@ td.verdict small { display: block; font-size: 0.6875rem; margin-top: 2px; }
 .calc td:last-child { text-align: right; font-weight: 700; }
 .calc tr.total td { border-bottom: 0; color: var(--accent); font-weight: 800; padding-top: 7px; }
 .calc small { display: block; color: var(--muted); font-weight: 400; font-size: 0.75rem; }
+.calc tr.part td { padding: 2px 0 2px 14px; border-bottom: 0; font-size: 0.82rem; color: var(--muted); }
+.calc tr.part td:last-child { font-weight: 600; }
+.calc tr.part td.up { color: var(--accent); }
+.calc tr.part td.down { color: var(--bad); }
 .flags { margin: 8px 0 0; padding: 0; list-style: none; display: grid; gap: 5px; font-size: 0.8125rem; color: var(--warn); }
 .steps { margin: 0; padding: 0 0 0 20px; display: grid; gap: 7px; font-size: 0.8125rem; line-height: 1.45; }
 .steps li::marker { color: var(--accent); font-weight: 800; }
