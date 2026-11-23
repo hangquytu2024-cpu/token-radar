@@ -136,12 +136,15 @@
   }
 
   // ---- the money of a farm plan -----------------------------------------------------------------------
-  const ECON = { drop_share: 0.07, weeks: 12, tbill: 0.04, friction: 0.001, fixed_txs: 6, plan_share: 0.0002, plan_min: 250, plan_max: 5000, hours_fixed: 0.75, hours_per_week: 1 / 6 };
+  const ECON = { drop_share: 0.07, weeks: 12, tbill: 0.04, friction: 0.001, fixed_txs: 7, min_net: 10, plan_share: 0.0002, plan_min: 250, plan_max: 5000, hours_fixed: 0.75, hours_per_week: 1 / 6 };
   /** Rough cost of one transaction in US dollars, by chain: a fixed table, not a price feed. */
   const GAS_USD = {
     Ethereum: 6, Solana: 0.02, Binance: 0.2, Base: 0.15, Arbitrum: 0.2, Optimism: 0.15, Polygon: 0.05, Avalanche: 0.3,
     Linea: 0.2, Scroll: 0.2, Blast: 0.15, Mantle: 0.1, Unichain: 0.1, Sonic: 0.05, 'Hyperliquid L1': 0.05, Sui: 0.05, Aptos: 0.05, Tron: 0.5, Ton: 0.05,
     Bitcoin: 3, Monad: 0.05, 'Robinhood Chain': 0.1, Plasma: 0.05, Ripple: 0.01, Fantom: 0.05, Berachain: 0.05, xDai: 0.01, Arc: 0.05, Celo: 0.02, 'zkSync Era': 0.2, Cardano: 0.2,
+    Ink: 0.05, 'World Chain': 0.05, Manta: 0.05, Starknet: 0.05, Ronin: 0.02, Kava: 0.02, Klaytn: 0.02, Flare: 0.02, RISE: 0.02, Fluent: 0.02, 'Reya Network': 0.02, Strato: 0.05,
+    Stellar: 0.001, Algorand: 0.001, Proton: 0.001, Qubic: 0.001, Provenance: 0.01, Noble: 0.01, XION: 0.01, Bittensor: 0.01, Tempo: 0.01, Canton: 0.1,
+    BSquared: 0.1, RSK: 0.1, Stacks: 0.1, Mezo: 0.05,
   };
   const GAS_UNKNOWN_USD = 1;
   /** The default deposit: 0.02% of the pool, so it never moves it, between $250 and $5,000. */
@@ -157,11 +160,59 @@
     const chain = gasOn(cheapest) < gasOn(first) / 2 ? cheapest : first;
     return { chain, gasTx: gasOn(chain), first };
   }
+  const BTC_CHAINS = new Set(['Bitcoin', 'BSquared', 'RSK', 'Stacks', 'Mezo']);
+  /** The money in a step: cents under a dollar, whole dollars above. */
+  function usd(n) {
+    const a = Math.abs(n);
+    const s = a < 1 ? a.toFixed(2) : a >= 1e9 ? (a / 1e9).toFixed(2) + 'B' : a >= 1e6 ? (a / 1e6).toFixed(1) + 'M' : String(Math.round(a)).replace(/\B(?=(\d{3})+$)/g, ',');
+    return (n < 0 ? '-' : '') + '$' + s;
+  }
+  /** Each category's entry step and weekly step; the first match wins. a is the asset: BTC on Bitcoin rails, else USDC. */
+  const ACTIONS = [
+    [/^chain$/i, (n, c, k, a) => 'Bridge ' + usd(k) + ' of ' + a + ' to ' + n + ' through its official bridge and put it to work in one of its native apps.', 'Make one transaction on the network, such as a swap or a stake.'],
+    [/restak|collateral market/i, (n, c, k) => 'Deposit ' + usd(k) + ' of a restakable asset (an ETH or BTC staking token) into ' + n + ' on ' + c + ' and keep the receipt.', 'Check the vaults and operators your deposit backs, and move it if one is slashed or paused.'],
+    [/^cdp/i, (n, c, k, a) => 'Lock ' + usd(k) + ' of ' + a + ' as collateral in ' + n + ' on ' + c + ' and mint a small amount of its stablecoin, well under the liquidation line.', 'Repay part of the debt and mint again, so the position shows activity.'],
+    [/perp|derivative|option|basis/i, (n, c, k, a) => 'Deposit ' + usd(k) + ' of ' + a + ' as margin on ' + n + ' (' + c + ') and open one small position at 1x leverage.', 'Open and close one small trade, so the account shows real trading volume.'],
+    [/uncollateral|credit/i, (n, c, k, a) => 'Supply ' + usd(k) + ' of ' + a + ' to a ' + n + ' lending pool on ' + c + ' and keep the receipt token.', "Check the pool's health and top up or rebalance if the rate changes."],
+    [/lend|borrow|collateral/i, (n, c, k, a) => 'Supply ' + usd(k) + ' of ' + a + ' to ' + n + ' on ' + c + ', then borrow a small stable amount against it.', 'Repay and re-borrow a small amount, so both supply and borrow activity are counted.'],
+    [/curator|allocator/i, (n, c, k, a) => 'Deposit ' + usd(k) + ' of ' + a + ' into a ' + n + ' vault on ' + c + '. The vault lends it on to other markets, so check which ones first.', 'Check the vault allocation page and add a small top-up.'],
+    [/leveraged|yield|aggregator|farm|vault|staking pool/i, (n, c, k) => 'Deposit ' + usd(k) + " of the vault's base asset into " + n + ' on ' + c + ' and keep the vault shares.', 'Compound or rebalance once, as the vault allows.'],
+    [/dex|amm|liquidity/i, (n, c, k) => 'Add ' + usd(k) + ' of liquidity to ' + n + "'s deepest stable pool on " + c + ' and keep the LP token.', 'Make one swap through the pool and re-center the range if it drifted.'],
+    [/rwa|treasury|real/i, (n, c, k) => 'Mint ' + usd(k) + ' of ' + n + "'s yield asset on " + c + '; check whether the app asks for identity checks first.', 'Check the yield accrual and the redemption window.'],
+    [/payment|card/i, (n, c, k, a) => 'Load ' + usd(k) + ' of ' + a + ' into ' + n + ' on ' + c + ' and make one real payment or transfer with it.', 'Make one small payment through the app.'],
+    [/stable/i, (n, c, k) => 'Mint or deposit ' + usd(k) + ' through ' + n + ' on ' + c + ' and hold the resulting stable asset.', "Move a small amount through the protocol's own transfer or savings feature."],
+    [/predict|bet|gam/i, (n, c, k) => 'Fund ' + usd(k) + ' on ' + n + ' (' + c + ') and place one small position in an open market.', 'Place one more small position in a new market.'],
+    [/insur|cover/i, (n, c, k) => 'Buy ' + usd(k) + ' of cover from ' + n + ' on ' + c + ' for the cheapest listed risk.', 'Renew or extend the cover if it is about to lapse.'],
+    [/./, (n, c, k, a) => 'Deposit ' + usd(k) + ' of ' + a + ' into ' + n + ' on ' + c + ' through its main app page and keep the receipt.', 'Make one more small qualifying action in the app, such as a deposit, a swap or a vote.'],
+  ];
+
+  /**
+   * A protocol's farm plan as seven steps, each an action with its cost and its time. Its transactions add up to the
+   * fees economics() charges: 1 to fund the wallet, 3 to enter, 1 a week, 3 to exit (weeks + ECON.fixed_txs).
+   */
+  function farmSteps(p, ch, deposit, weeks, m, implied, odds) {
+    const g = ch.gasTx;
+    const a = BTC_CHAINS.has(ch.chain) || /btc/i.test(p.category ?? '') ? 'BTC' : 'USDC';
+    const act = ACTIONS.find((x) => x[0].test(p.category ?? ''));
+    const d = p.change_7d;
+    const choice = ch.chain !== ch.first ? ' The record lists ' + ch.chain + ' among its first chains and its gas is under half of ' + ch.first + "'s, so confirm the app runs there before you send funds." : '';
+    const move = d === null ? '' : d >= 10 ? ' Its TVL rose ' + d.toFixed(0) + '% in the last 7 days, so expect busier pages and higher fees.' : d <= -10 ? ' Its TVL fell ' + Math.abs(d).toFixed(0) + '% in the last 7 days: find out why before you deposit.' : '';
+    return [
+      'Open a fresh wallet that holds only the farm funds, send it ' + usd(deposit + m.fees) + ' on ' + ch.chain + ' (the ' + usd(deposit) + ' deposit plus ' + usd(m.fees) + ' of fees), and keep the seed phrase offline. Cost: about ' + usd(g) + ' to move the funds in. Time: 10 minutes.' + choice,
+      'Read ' + p.name + "'s own docs and app for a points, rewards or season page before you deposit, and leave the app if it asks for a seed phrase. Cost: free. Time: 10 minutes." + move,
+      act[1](p.name, ch.chain, deposit, a) + ' Cost: ' + usd(deposit) + ' of capital (returned when you exit, less friction) and about ' + usd(g * 3) + ' of gas for approve, deposit and one check. Time: 15 minutes.',
+      'Every week, repeat one action. ' + act[2] + ' Cost: about ' + usd(g) + ' of gas a week, ' + usd(g * weeks) + ' over ' + weeks + ' weeks. Time: 10 minutes a week.',
+      'Keep the position open for ' + weeks * 7 + ' days, so it is counted in more than one snapshot. Cost: the ' + usd(deposit) + ' stays locked in the position and misses ' + usd(m.tbill) + ' that a T-bill would pay. Time: ' + weeks * 7 + ' days.',
+      'Before you withdraw, claim anything only from the link the app itself publishes, then revoke the token approvals you gave it. Cost: about ' + usd(g * 3) + ' of gas. Time: 15 minutes.',
+      'Economics: expected drop ' + usd(m.drop) + ' (' + Math.round(ECON.drop_share * 1000) / 10 + '% of the ' + usd(implied) + ' implied value, which already holds the ' + Math.round(odds * 100) + '% token odds, times your share of the pool) against ' + usd(m.fees) + ' of fees, so ' + usd(m.net) + ' net, ' + usd(m.net / m.hours) + ' an hour over ' + m.hours.toFixed(1) + ' hours. Verdict ' + m.verdict + '. Estimates from the snapshot: no token or airdrop is promised.',
+    ];
+  }
+
   /**
    * expected drop = drop share x implied value x deposit / (TVL + deposit)
    * fees          = gas per transaction x (weeks + 6 transactions) + 0.1% of the deposit in swap friction
    * net           = drop - fees, against a T-bill = deposit x rate x weeks / 52 on the same money
-   * FARM when net beats the T-bill, MARGINAL when net is positive but does not, SKIP otherwise.
+   * FARM when net beats the T-bill, MARGINAL when net clears $10 but not the T-bill, SKIP when it is under $10.
    */
   function economics(deposit, tvl, implied, gasTx, weeks, dropShare, tbillRate) {
     const drop = (dropShare * implied * deposit) / (tvl + deposit);
@@ -169,8 +220,8 @@
     const net = drop - fees;
     const tbill = (deposit * (tbillRate ?? ECON.tbill) * weeks) / 52;
     const hours = ECON.hours_fixed + weeks * ECON.hours_per_week;
-    return { drop, fees, net, tbill, hours, verdict: net <= 0 ? 'SKIP' : net > tbill ? 'FARM' : 'MARGINAL' };
+    return { drop, fees, net, tbill, hours, verdict: net < ECON.min_net ? 'SKIP' : net > tbill ? 'FARM' : 'MARGINAL' };
   }
 
-  root.RadarModel = { HAIRCUT, DOUBLE_COUNTED, ECON, GAS_USD, isPreToken, setAsideReason, isPeer, groupOf, ageDays, features, design, dot, sigmoid, lnMultiple, tokenOdds, oddsParts, price, planSize, chainFor, economics };
+  root.RadarModel = { HAIRCUT, DOUBLE_COUNTED, ECON, GAS_USD, isPreToken, setAsideReason, isPeer, groupOf, ageDays, features, design, dot, sigmoid, lnMultiple, tokenOdds, oddsParts, price, planSize, chainFor, economics, usd, farmSteps };
 })(globalThis);

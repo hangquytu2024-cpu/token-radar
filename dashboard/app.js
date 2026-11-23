@@ -1,7 +1,6 @@
-// Token launch radar dashboard. Reads window.RADAR (written by main.ts from the same board.json) and draws the
-// headline figures, the accounting of every protocol, the held-out evidence, the board, the filters and the
-// detail panel. No network, no framework, no storage. The farm money is worked out here by econ(), the same
-// arithmetic as economics() in lib/farm.ts, so a reader can change the deposit, the drop share and the weeks.
+// Token launch radar page. Reads window.RADAR (data.js, written by main.ts with board.json) and model.js, the
+// model main.ts priced the board with, and draws the figures, the board, the filters and the detail panel.
+// No network, no framework, no storage.
 (function () {
   'use strict';
   const R = window.RADAR;
@@ -13,7 +12,7 @@
   const E = R.econ;
   const M = window.RadarModel; // dashboard/model.js: the same code main.ts priced the board with
 
-  // ---- helpers -------------------------------------------------------------------------------------
+  // ---- helpers
   /** Build an element: attributes as an object, children as strings or nodes. */
   function h(tag, attrs, ...kids) {
     const el = document.createElement(tag);
@@ -42,7 +41,7 @@
   };
   const LABEL = Object.fromEntries(R.groups.map((g) => [g.id, g.label]));
 
-  // ---- state, kept in the URL hash so a view can be shared and reopened -----------------------------
+  // ---- state, kept in the URL hash so a view can be shared and reopened
   const P = new URLSearchParams(location.hash.slice(1));
   const S = {
     view: P.get('view') || 'radar', q: P.get('q') || '', cat: P.get('cat') || '', chain: P.get('chain') || '', tier: P.get('tier') || '', verdict: P.get('verdict') || '',
@@ -57,7 +56,7 @@
     history.replaceState(null, '', '#' + p.toString());
   }
 
-  // ---- the farm money: economics() in model.js, with the reader's deposit, drop share, weeks and T-bill rate ----
+  // ---- the farm money: economics() in model.js, with the reader's deposit, drop share, weeks and T-bill rate
   function econ(r) {
     const dep = S.dep === 'plan' ? r.plan.deposit_usd : Number(S.dep);
     const m = M.economics(dep, r.tvl_usd, r.implied_value_usd, r.plan.gas_tx_usd, S.weeks, S.drop, S.tbill);
@@ -65,7 +64,7 @@
   }
   const refresh = () => R.rows.forEach((r) => { r.e = econ(r); });
 
-  // ---- the views -----------------------------------------------------------------------------------
+  // ---- the views
   const sub = (r) => (r.category || 'No category') + (r.chains && r.chains.length ? ' · ' + r.chains[0] + (r.chains.length > 1 ? ' +' + (r.chains.length - 1) : '') : '');
   const nameCell = (r) => h('td', { class: 'name', title: r.name }, r.name, r.tier === 'watchlist' ? h('span', { class: 'tag' }, 'Watchlist') : r.tier === 'off-list' ? h('span', { class: 'tag off' }, 'Off-list') : null, h('small', null, sub(r)));
   const num = (v, cls) => h('td', { class: 'num ' + (cls || '') }, v);
@@ -133,7 +132,7 @@
     });
   }
 
-  // ---- headline figures, accounting, evidence ------------------------------------------------------
+  // ---- headline figures, accounting, evidence
   function drawHeader() {
     $('sub').textContent = `DefiLlama snapshot ${R.as_of}, model ${R.model_version}, ${R.total} protocols read, no network and no hand-picked names. A protocol that records no token is not one that has none: the record can be incomplete. Not advice.`;
     $('tabs').replaceChildren(...Object.keys(VIEWS).map((k) => h('button', { type: 'button', 'aria-pressed': String(S.view === k), 'data-view': k }, `${VIEWS[k].label} (${VIEWS[k].rows.length})`)));
@@ -202,21 +201,20 @@
   }
 
   /** A held-out term table: each row is a model with the term added in order, scored in two tests. */
-  function termTable(lines, fmt, heads) {
+  function termTable(lines, fmt, heads, moved) {
     return h('table', { class: 'ev' }, h('thead', null, h('tr', null, h('th', null, 'Term, added in order'), heads.map((t) => h('th', null, t)), h('th', null, ''))),
-      h('tbody', null, lines.map((l, i) => h('tr', { class: l.kept ? 'kept' : 'drop' }, h('td', null, l.term), h('td', null, fmt(l.loo)), h('td', null, fmt(l.wf)), h('td', null, h('em', null, i === 0 ? 'baseline' : l.kept ? 'kept' : 'not kept'))))));
+      h('tbody', null, lines.map((l, i) => h('tr', { class: l.kept ? 'kept' : 'drop' }, h('td', null, l.term), h('td', null, fmt(l.loo)), h('td', null, fmt(l.wf)), h('td', null, h('em', null, i === 0 ? 'baseline' : l.kept ? 'kept' : moved && moved.includes(l.term) ? 'in odds' : 'not kept'))))));
   }
 
   function drawEvidence() {
     const V = R.value, O = R.odds;
-    const lost = V.table.filter((l, i) => i > 0 && !l.kept).map((l) => l.term);
     const won = V.table.filter((l, i) => i > 0 && l.kept).map((l) => l.term);
     const oddsWon = O.table.filter((l, i) => i > 0 && l.kept).map((l) => l.term);
     const row = (t, a, b) => h('tr', null, h('td', null, t), h('td', null, share(a)), h('td', null, share(b)));
     const coef = (c) => `${c.label} ${c.value >= 0 ? '+' : ''}${c.value.toFixed(2)} ± ${c.se.toFixed(2)}`;
     $('evidence').replaceChildren(
-      h('div', null, h('h3', null, `Value if a token launches: typical miss, ${V.n} traded tokens`), termTable(V.table, times, ['Leave-one-out', 'Walk-forward']),
-        h('p', { class: 'muted' }, `A term is kept only if it lowers the held-out miss in both tests. Kept: ${won.join(', ') || 'none'}. Not kept: ${lost.join(', ')}. Growth and age do not price a token better, so they enter through the odds, where they do help.`)),
+      h('div', null, h('h3', null, `Value if a token launches: typical miss, ${V.n} traded tokens`), termTable(V.table, times, ['Leave-one-out', 'Walk-forward'], oddsWon),
+        h('p', { class: 'muted' }, `A term is kept only if it lowers the held-out miss in both tests. In the multiple: ${won.join(', ') || 'none'}. Growth and age do not move the multiple held-out, so they price through the odds, where both tests keep them (in odds). Growth weighs negative there: fast-growing peers are young, and fewer of them record a token yet.`)),
       h('div', null, h('h3', null, `Token odds: Brier score, ${O.n} peers (${O.recorded} record a token)`), termTable(O.table, (x) => x.toFixed(3), ['Ten-fold', 'Walk-forward']),
         h('p', { class: 'muted' }, `Called right at 50%: ${share(O.tenfold.right)} ten-fold and ${share(O.wf.right)} walk-forward, against ${share(O.tenfold.base_right)} and ${share(O.wf.base_right)} for the base rate. The odds are the peers' record (a protocol that looks like this one records a token this often), not a forecast. Kept: ${oddsWon.join(', ')}.`)),
       h('div', null, h('h3', null, 'Is the printed range honest?'),
@@ -230,7 +228,7 @@
     drawScatter();
   }
 
-  // ---- controls, filters ---------------------------------------------------------------------------
+  // ---- controls, filters
   function drawControls() {
     const on = S.view === 'radar';
     const opt = (v, t, cur) => h('option', { value: v, selected: String(v) === String(cur) }, t);
@@ -280,7 +278,7 @@
     $('scatter').innerHTML = s + '</svg>';
   }
 
-  // ---- the board and the detail panel --------------------------------------------------------------
+  // ---- the board and the detail panel
   function drawBoard(list) {
     const cs = cols();
     $('count').textContent = `${list.length} of ${VIEWS[S.view].rows.length} rows. ${VIEWS[S.view].note}`;
@@ -330,19 +328,19 @@
         m.double_count !== 1 ? line('Double counting', 'its TVL sits in other protocols too', times(m.double_count)) : null,
         m.off_list !== 1 ? line('Off-list, parent recorded', 'a child product of another protocol', times(m.off_list)) : null,
         line('Implied value', `rank ${r.rank}, 5th to 95th percentile ${r.rank_range[0]} to ${r.rank_range[1]} over ${R.boot} refits`, money(r.implied_value_usd), true))),
-      h('h3', null, 'Closest traded tokens by size'),
-      h('table', { class: 'calc' }, h('tbody', null, r.near.map((n) => line(n.name, `TVL ${money(n.tvl_usd)}, market cap ${times(n.mcap_usd / n.tvl_usd)} TVL`, money(n.mcap_usd))))),
-      r.flags.length ? h('ul', { class: 'flags' }, r.flags.map((t) => h('li', null, t))) : null,
       h('h3', null, `Farm economics: ${money(e.dep)} for ${S.weeks} weeks, ${pp(S.drop)} drop`),
       h('table', { class: 'calc' }, h('tbody', null,
         line('Expected drop', `${pp(S.drop)} of implied value, times your share of the pool`, money(e.drop)),
         line('Fees', `${money(r.plan.gas_tx_usd)} gas x ${S.weeks + E.fixed_txs} transactions on ${r.plan.chain}, plus 0.1% friction`, money(e.fees)),
         line('Net of fees', `${money(e.perHour)} an hour over ${e.hours.toFixed(1)} hours`, money(e.net), true),
         line('A T-bill on the same money', `${pp(S.tbill)} a year`, money(e.tbill)),
-        line('Verdict', 'FARM beats the T-bill, MARGINAL is positive but does not, SKIP is zero or less', h('span', { class: 'v ' + e.verdict }, e.verdict)))),
+        line('Verdict', 'FARM beats the T-bill, MARGINAL nets $10 or more but not the T-bill, SKIP nets under $10', h('span', { class: 'v ' + e.verdict }, e.verdict)))),
       h('h3', null, 'How to farm it'),
       h('p', { class: 'muted' }, `The steps use the default plan: ${money(r.plan.deposit_usd)} held ${r.plan.weeks} weeks, about ${money(r.plan.fees_usd)} of fees and ${r.plan.hours.toFixed(1)} hours in all. The ${pp(E.drop_share)} drop share is an assumption, not a figure from the snapshot.`),
       h('ol', { class: 'steps' }, r.farm_steps.map((t) => h('li', null, t))),
+      h('h3', null, 'Closest traded tokens by size'),
+      h('table', { class: 'calc' }, h('tbody', null, r.near.map((n) => line(n.name, `TVL ${money(n.tvl_usd)}, market cap ${times(n.mcap_usd / n.tvl_usd)} TVL`, money(n.mcap_usd))))),
+      r.flags.length ? h('ul', { class: 'flags' }, r.flags.map((t) => h('li', null, t))) : null,
     ].filter(Boolean));
   }
 
@@ -355,10 +353,9 @@
         h('p', null, `Adjustments are stated rules, not fits: x${R.rows.find((r) => r.multiplier.off_list !== 1) ? R.rows.find((r) => r.multiplier.off_list !== 1).multiplier.off_list : 0.5} for curators and allocators (their TVL is counted in the protocols they use) and for off-list protocols (DefiLlama records a parent). No protocol name is special cased.`)),
       h('div', null, h('h3', null, 'How a plan is judged'),
         h('p', null, h('code', null, 'net = drop share x implied x deposit / (TVL + deposit) - fees')),
-        h('p', null, `economics() in lib/farm.ts and econ() on this page run the same arithmetic. Fees are gas per transaction (a fixed table, not a feed) x (weeks + ${E.fixed_txs}) plus ${E.friction * 100}% of the deposit. The implied value already carries the odds, so the drop is probability-weighted. FARM when net beats ${E.tbill * 100}% a year on the deposit, MARGINAL when net is positive but does not, SKIP otherwise.`)),
+        h('p', null, `economics() in model.js runs it, for main.ts and for this page. Fees are gas per transaction (a fixed table, not a feed) x (weeks + ${E.fixed_txs}) plus ${E.friction * 100}% of the deposit. The implied value already carries the odds, so the drop is probability-weighted. FARM when net beats ${E.tbill * 100}% a year on the deposit, MARGINAL when net is positive but does not, SKIP otherwise.`)),
       h('div', null, h('h3', null, 'What this is not'),
-        h('p', null, `The page says a protocol records no token, never that it has none. Data: ${R.source}. The drop share, the T-bill rate and the gas table are assumptions, printed here and changeable above. No token or airdrop is promised by any row.`),
-        h('p', null, 'The watchlist is a floor: every one of its protocols is on the board, with the protocols below the floor and the off-list children the radar found beside them.')),
+        h('p', null, `The page says a protocol records no token, never that it has none. Data: ${R.source}. The drop share, the T-bill rate and the gas table are assumptions, printed here and changeable above. No token or airdrop is promised by any row.`)),
     );
   }
 
@@ -382,7 +379,7 @@
     save();
   }
 
-  // ---- events --------------------------------------------------------------------------------------
+  // ---- events
   $('tabs').addEventListener('click', (e) => {
     const b = e.target.closest('button[data-view]');
     if (!b) return;
@@ -451,4 +448,7 @@
   // A shared link names a row that may sit far down the table: bring it into the table's own view.
   const first = $('board').querySelector('tr[aria-selected="true"]');
   if (first) $('board').scrollTop = Math.max(0, first.offsetTop - 120);
+  // #plan=1 opens the detail panel at the farm plan.
+  const plan = P.get('plan') && $('detail').querySelector('.steps');
+  if (plan) $('detail').scrollTop = plan.offsetTop - 260;
 })();

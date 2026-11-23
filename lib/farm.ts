@@ -33,39 +33,6 @@ export const planSize: (tvl: number) => number = M.planSize;
 export const chainFor: (p: SnapshotProtocol) => { chain: string; gasTx: number; first: string } = M.chainFor;
 export const economics: (deposit: number, tvl: number, implied: number, gasTx: number, weeks: number, dropShare: number) => Money = M.economics;
 
-/** The money in a step: cents under a dollar, whole dollars above. */
-const usd = (n: number): string => {
-  const a = Math.abs(n);
-  const s = a < 1 ? a.toFixed(2) : a >= 1e9 ? `${(a / 1e9).toFixed(2)}B` : a >= 1e6 ? `${(a / 1e6).toFixed(1)}M` : String(Math.round(a)).replace(/\B(?=(\d{3})+$)/g, ',');
-  return `${n < 0 ? '-' : ''}$${s}`;
-};
-
-/** What a category's position looks like: the deposit step and the weekly step. */
-interface Action {
-  re: RegExp;
-  deposit: (name: string, chain: string, k: number) => string;
-  weekly: string;
-}
-
-const ACTIONS: Action[] = [
-  { re: /perp|derivative|option/i, deposit: (n, c, k) => `Deposit ${usd(k)} of USDC as margin on ${n} (${c}) and open one small position at 1x leverage.`, weekly: 'Open and close one small trade, so the account shows real trading volume.' },
-  { re: /uncollateral|credit/i, deposit: (n, c, k) => `Supply ${usd(k)} of USDC to a ${n} lending pool on ${c} and keep the receipt token.`, weekly: 'Check the pool\'s health and top up or rebalance if the rate changes.' },
-  { re: /lend|borrow|cdp|collateral/i, deposit: (n, c, k) => `Supply ${usd(k)} of USDC to ${n} on ${c}, then borrow a small stable amount against it.`, weekly: 'Repay and re-borrow a small amount, so both supply and borrow activity are counted.' },
-  { re: /leveraged|yield|aggregator|farm/i, deposit: (n, c, k) => `Deposit ${usd(k)} of the vault's base asset into ${n} on ${c} and keep the vault shares.`, weekly: 'Compound or rebalance once, as the vault allows.' },
-  { re: /dex|amm|liquidity/i, deposit: (n, c, k) => `Add ${usd(k)} of liquidity to ${n}'s deepest stable pool on ${c} and keep the LP token.`, weekly: 'Make one swap through the pool and re-center the range if it drifted.' },
-  { re: /curator|allocator|vault/i, deposit: (n, c, k) => `Deposit ${usd(k)} of USDC into a ${n} vault on ${c} and keep the vault shares.`, weekly: 'Check the vault allocation page and add a small top-up.' },
-  { re: /rwa|treasury|real/i, deposit: (n, c, k) => `Mint ${usd(k)} of ${n}'s yield asset on ${c}; check whether the app asks for identity checks first.`, weekly: 'Check the yield accrual and the redemption window.' },
-  { re: /stable|payment/i, deposit: (n, c, k) => `Mint or deposit ${usd(k)} through ${n} on ${c} and hold the resulting stable asset.`, weekly: 'Move a small amount through the protocol\'s own transfer or savings feature.' },
-  { re: /predict|bet|gam/i, deposit: (n, c, k) => `Fund ${usd(k)} on ${n} (${c}) and place one small position in an open market.`, weekly: 'Place one more small position in a new market.' },
-  { re: /insur|cover/i, deposit: (n, c, k) => `Buy ${usd(k)} of cover from ${n} on ${c} for the cheapest listed risk.`, weekly: 'Renew or extend the cover if it is about to lapse.' },
-  { re: /launch|nft|social|wallet/i, deposit: (n, c, k) => `Use ${n} on ${c} for one real action sized around ${usd(k)}, such as a mint, a purchase or a stake.`, weekly: 'Repeat one small action in the app.' },
-];
-const GENERIC: Action = {
-  re: /./,
-  deposit: (n, c, k) => `Deposit ${usd(k)} of USDC into ${n} on ${c} through its main app page and keep the receipt.`,
-  weekly: 'Make one more small qualifying action in the app, such as a deposit, a swap or a vote.',
-};
-
 export interface Plan {
   chain: string;
   gas_tx_usd: number;
@@ -81,25 +48,14 @@ export interface Plan {
 }
 
 /** A protocol's plan at the default settings: the figures and seven steps, each an action with its cost and time. */
-export function farmPlan(p: SnapshotProtocol, implied: number, odds: number, change7d: number | null): { plan: Plan; steps: string[] } {
+export function farmPlan(p: SnapshotProtocol, implied: number, odds: number, _change7d: number | null): { plan: Plan; steps: string[] } {
   const { chain, gasTx, first } = chainFor(p);
   const deposit = planSize(p.tvl_usd);
   const weeks = ECON.weeks;
   const m = economics(deposit, p.tvl_usd, implied, gasTx, weeks, ECON.drop_share);
   const txs = weeks + ECON.fixed_txs;
-  const action = ACTIONS.find((a) => a.re.test(p.category ?? '')) ?? GENERIC;
-  const choice = chain !== first ? ` The record lists ${chain} among its first chains and its gas is under half of ${first}'s, so confirm the app runs there before you send funds.` : '';
-  const move = change7d === null ? '' : change7d >= 10 ? ` Its TVL rose ${change7d.toFixed(0)}% in the last 7 days, so expect busier pages and higher fees.` : change7d <= -10 ? ` Its TVL fell ${Math.abs(change7d).toFixed(0)}% in the last 7 days: find out why before you deposit.` : '';
-  const entryGas = gasTx * 3;
-  const steps = [
-    `Open a fresh wallet that holds only the farm funds, send it ${usd(deposit + m.fees)} on ${chain} (the ${usd(deposit)} deposit plus ${usd(m.fees)} of fees), and keep the seed phrase offline. Cost: about ${usd(gasTx)} to move the funds in. Time: 10 minutes.${choice}`,
-    `Read ${p.name}'s own docs and app for a points, rewards or season page before you deposit, and leave the app if it asks for a seed phrase. Cost: free. Time: 10 minutes.${move}`,
-    `${action.deposit(p.name, chain, deposit)} Cost: ${usd(deposit)} of capital (returned when you exit, less friction) and about ${usd(entryGas)} of gas for approve, deposit and one check. Time: 15 minutes.`,
-    `Every week, repeat one action. ${action.weekly} Cost: about ${usd(gasTx)} of gas a week, ${usd(gasTx * weeks)} over ${weeks} weeks. Time: 10 minutes a week.`,
-    `Keep the position open for ${weeks * 7} days, so it is counted in more than one snapshot. Cost: the ${usd(deposit)} stays locked in the position and misses ${usd(m.tbill)} that a T-bill would pay. Time: ${weeks * 7} days.`,
-    `Before you withdraw, claim anything only from the link the app itself publishes, then revoke the token approvals you gave it. Cost: about ${usd(gasTx * 3)} of gas. Time: 15 minutes.`,
-    `Economics: expected drop ${usd(m.drop)} (${Math.round(ECON.drop_share * 1000) / 10}% of the ${usd(implied)} implied value, which already holds the ${Math.round(odds * 100)}% token odds, times your share of the pool) against ${usd(m.fees)} of fees, so ${usd(m.net)} net, ${usd(m.net / m.hours)} an hour over ${m.hours.toFixed(1)} hours. Verdict ${m.verdict}. These are estimates from the snapshot, and no token or airdrop is promised.`,
-  ];
+  // The seven steps come from dashboard/model.js farmSteps(), the code the page ships.
+  const steps: string[] = M.farmSteps(p, { chain, gasTx, first }, deposit, weeks, m, implied, odds);
   return {
     plan: {
       chain,
