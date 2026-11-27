@@ -156,12 +156,12 @@
     const wl = R.rows.filter((r) => r.tier === 'watchlist').length;
     const kpi = (t, big, sm, note) => h('div', { class: 'kpi' }, h('small', null, t), h('strong', null, big, sm ? h('i', null, ' ' + sm) : null), h('span', null, note));
     $('kpis').replaceChildren(
-      kpi('Ranked', String(R.rows.length), `of ${R.total}`, `record no token: ${wl} of ${R.groups[0].n} on the watchlist, ${R.groups[2].n} off-list, ${R.groups[1].n} below the ${money(R.floor_usd)} floor`),
-      kpi('Implied value', money(total), '', `summed over the board; rank 1 is ${R.rows[0].name} at ${money(R.rows[0].implied_value_usd)}`),
-      kpi('Held-out miss, value', times(V.loo.miss), `vs ${times(V.table[0].loo)} flat`, `leave-one-out over ${V.loo.n} traded tokens; walk-forward ${times(V.wf.miss)} on the ${V.wf.n} newest`),
-      kpi('Range holds', share(V.loo.cover50), `· ${share(V.wf.cover50)}`, `of held-out caps fall inside the printed P25-P75 range (stated 50%), leave-one-out · walk-forward`),
-      kpi('Odds, Brier', O.tenfold.brier.toFixed(3), `vs ${O.tenfold.base_brier.toFixed(3)}`, `ten-fold over ${O.n} peers; called right ${share(O.tenfold.right)} vs ${share(O.tenfold.base_right)} for the base rate`),
-      kpi('Worth farming', `${n('FARM')} FARM`, '', `${n('MARGINAL')} marginal, ${n('SKIP')} skip at these settings. Best per hour: ${best.name}, ${money(best.e.perHour)}`),
+      kpi('How many record no token?', String(R.rows.length), `of ${R.total}`, `record no token: ${wl} of ${R.groups[0].n} on the watchlist, ${R.groups[2].n} off-list, ${R.groups[1].n} below the ${money(R.floor_usd)} floor`),
+      kpi('What is the board worth?', money(total), '', `summed over the board; rank 1 is ${R.rows[0].name} at ${money(R.rows[0].implied_value_usd)}`),
+      kpi('Does value beat a flat multiple?', times(V.loo.miss), `vs ${times(V.table[0].loo)} flat`, `leave-one-out over ${V.loo.n} traded tokens; walk-forward ${times(V.wf.miss)} on the ${V.wf.n} newest`),
+      kpi('Is the printed range honest?', share(V.loo.cover50), `· ${share(V.wf.cover50)}`, `of held-out caps fall inside the printed P25-P75 range (stated 50%), leave-one-out · walk-forward`),
+      kpi('Do the odds beat the base rate?', O.tenfold.brier.toFixed(3), `vs ${O.tenfold.base_brier.toFixed(3)}`, `ten-fold over ${O.n} peers; called right ${share(O.tenfold.right)} vs ${share(O.tenfold.base_right)} for the base rate`),
+      kpi('Which are worth farming?', `${n('FARM')} FARM`, '', `${n('MARGINAL')} marginal, ${n('SKIP')} skip at these settings. Best per hour: ${best.name}, ${money(best.e.perHour)}`),
     );
   }
 
